@@ -1,4 +1,4 @@
-package com.app
+package com.rehabiphy.nukkd
 
 import android.app.Application
 import com.facebook.react.PackageList

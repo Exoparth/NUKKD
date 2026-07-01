@@ -1,160 +1,374 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   StatusBar,
   StyleSheet,
   View,
   Text,
-  ActivityIndicator,
+  TouchableOpacity,
   SafeAreaView,
   useColorScheme,
 } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { 
+  Compass, 
+  ShoppingBag, 
+  Users, 
+  Clock, 
+  User 
+} from 'lucide-react-native';
 
 // Import components
-import NukkdLogo from './src/components/NukkdLogo';
-import OnboardingSlides from './src/components/OnboardingSlides';
-import AuthForm from './src/components/AuthForm';
-import ProfileSetup from './src/components/ProfileSetup';
-import MainDashboardPreview from './src/components/MainDashboardPreview';
+import { SplashWelcome } from './src/components/SplashWelcome';
+import { HomeSearch, SearchScreen, CategoryScreen } from './src/components/HomeSearch';
+import { MarketplaceFlow } from './src/components/MarketplaceFlow';
+import { ServicesFlow } from './src/components/ServicesFlow';
+import { CommunityFlow } from './src/components/CommunityFlow';
+import { OtherScreens } from './src/components/OtherScreens';
+import { ProfileScreen } from './src/components/ProfileScreen';
+import { NearbyActivitiesFlow } from './src/components/NearbyActivitiesFlow';
+import { MeetLocalsFlow } from './src/components/MeetLocalsFlow';
 
 function App() {
-  const isDarkMode = useColorScheme() === 'dark';
-
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} backgroundColor="#FDFCFB" />
       <AppContent />
     </SafeAreaProvider>
   );
 }
 
 function AppContent() {
-  // Navigation states: 'splash' | 'slides' | 'auth' | 'profile-setup' | 'dashboard'
-  const [currentStep, setCurrentStep] = useState('splash');
-  const [currentSubStep, setSubStep] = useState('profile'); // For profile setup: 'profile' | 'location' | 'interests'
+  const [currentScreen, setCurrentScreen] = useState('splash');
+  const [screenHistory, setScreenHistory] = useState([]);
+  
+  // Selected detailed elements
+  const [selectedExpert, setSelectedExpert] = useState(null);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [selectedBusiness, setSelectedBusiness] = useState(null);
+  const [selectedServiceCategory, setSelectedServiceCategory] = useState('All');
+  const [selectedLocalInterest, setSelectedLocalInterest] = useState('All');
 
-  // User state
-  const [user, setUser] = useState({
-    fullName: '',
-    email: '',
-    profilePicUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBrRFjVddBM-nlo8J-KcQ3dJLTWiNQi7EkZGO5Lyg4gpWhv-eRULQgYqpAZuz4xiOU_tlPcZTbCw-OC_iiisgTQyCCS9VCflESI3W4pXzBTmIE1dn7hAfdH42k2cuTdeZoGNV0s8dwFWUxrEluTxDdeT-0-gvpCxoX75OfyTEE0VNCWp9ZvJtNd_ozLPxPc5frcc9xsvPQ7UFT7xbmHzocy4RDfPq42sfLgdXbu9p8lJM75cjdy-ylf9HLPAGAx-PqMQymbzJjUaN0',
-    username: '',
-    bio: '',
-    location: '',
-    postalCode: '',
-    interests: [],
+  // Global Session User Data
+  const [userData, setUserData] = useState({
+    phone: '9876543210',
+    fullName: 'Chandra',
+    email: 'chandrapsingh009@gmail.com',
+    dob: '1995-08-15',
+    gender: 'Prefer not to say',
+    interests: ['1', '2', '5', '6', '7'],
+    isGuest: false
   });
 
-  // Splash timeout simulation
-  useEffect(() => {
-    if (currentStep === 'splash') {
-      const timer = setTimeout(() => {
-        setCurrentStep('slides');
-      }, 1800);
-      return () => clearTimeout(timer);
+  // Navigation handlers
+  const navigateTo = (nextScreen) => {
+    setScreenHistory((prev) => [...prev, currentScreen]);
+    setCurrentScreen(nextScreen);
+  };
+
+  const navigateBack = () => {
+    if (screenHistory.length > 0) {
+      const prev = screenHistory[screenHistory.length - 1];
+      setScreenHistory((prevHist) => prevHist.slice(0, -1));
+      setCurrentScreen(prev);
+    } else {
+      setCurrentScreen('home');
     }
-  }, [currentStep]);
-
-  const handleAuthSuccess = (authData) => {
-    setUser((prev) => ({
-      ...prev,
-      email: authData.email,
-      fullName: authData.fullName,
-      profilePicUrl: authData.profilePicUrl || prev.profilePicUrl,
-    }));
-    setCurrentStep('profile-setup');
-    setSubStep('profile');
   };
 
-  const handleUpdateProfile = (profileData) => {
-    setUser((prev) => ({
-      ...prev,
-      ...profileData,
-    }));
-  };
-
-  const handleReset = () => {
-    setUser({
+  const handleLogout = () => {
+    setScreenHistory([]);
+    setUserData({
+      phone: '',
       fullName: '',
       email: '',
-      profilePicUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBrRFjVddBM-nlo8J-KcQ3dJLTWiNQi7EkZGO5Lyg4gpWhv-eRULQgYqpAZuz4xiOU_tlPcZTbCw-OC_iiisgTQyCCS9VCflESI3W4pXzBTmIE1dn7hAfdH42k2cuTdeZoGNV0s8dwFWUxrEluTxDdeT-0-gvpCxoX75OfyTEE0VNCWp9ZvJtNd_ozLPxPc5frcc9xsvPQ7UFT7xbmHzocy4RDfPq42sfLgdXbu9p8lJM75cjdy-ylf9HLPAGAx-PqMQymbzJjUaN0',
-      username: '',
-      bio: '',
-      location: '',
-      postalCode: '',
+      dob: '',
+      gender: '',
       interests: [],
+      isGuest: false
     });
-    setCurrentStep('splash');
+    setCurrentScreen('welcome');
+  };
+
+  const handleTabClick = (targetTab) => {
+    if (currentScreen === targetTab) return;
+    setScreenHistory([]);
+    setCurrentScreen(targetTab);
+  };
+
+  // Determine if a bottom navigation bar should be visible on the current screen
+  const isTabBarVisible = [
+    'home',
+    'marketplace',
+    'community',
+    'orders',
+    'profile'
+  ].includes(currentScreen);
+
+  const isDarkScreen = ['splash', 'welcome'].includes(currentScreen);
+
+  const renderActiveScreen = () => {
+    // A. ONBOARDING SCREENS SPLIT
+    if ([
+      'splash', 
+      'welcome', 
+      'location_perm', 
+      'notif_perm', 
+      'phone_login', 
+      'otp_verify', 
+      'create_account', 
+      'choose_interests'
+    ].includes(currentScreen)) {
+      return (
+        <SplashWelcome
+          currentScreen={currentScreen}
+          onNext={navigateTo}
+          onPrev={navigateBack}
+          userData={userData}
+          setUserData={setUserData}
+        />
+      );
+    }
+
+    // B. HOME / GENERAL SEARCH
+    if (currentScreen === 'home') {
+      return (
+        <HomeSearch
+          onScreenChange={navigateTo}
+          onSelectExpert={setSelectedExpert}
+          onSelectProduct={setSelectedProduct}
+          onSelectBusiness={setSelectedBusiness}
+          userData={userData}
+          onSelectCategory={setSelectedServiceCategory}
+          onSelectLocalInterest={setSelectedLocalInterest}
+        />
+      );
+    }
+
+    if (currentScreen === 'activities') {
+      return (
+        <NearbyActivitiesFlow
+          onScreenChange={navigateTo}
+          onBack={navigateBack}
+          userData={userData}
+        />
+      );
+    }
+
+    if (currentScreen === 'meet_locals') {
+      return (
+        <MeetLocalsFlow
+          onBack={navigateBack}
+          onScreenChange={navigateTo}
+          initialInterest={selectedLocalInterest}
+        />
+      );
+    }
+
+    if (currentScreen === 'search') {
+      return (
+        <SearchScreen
+          onBack={navigateBack}
+          onScreenChange={navigateTo}
+          onSelectProduct={setSelectedProduct}
+        />
+      );
+    }
+
+    if (currentScreen === 'categories') {
+      return (
+        <CategoryScreen
+          onBack={navigateBack}
+          onScreenChange={navigateTo}
+          onSelectCategory={setSelectedServiceCategory}
+          onSelectLocalInterest={setSelectedLocalInterest}
+        />
+      );
+    }
+
+    // C. SERVICES DIRECTORY FLOW
+    if ([
+      'services', 
+      'expert_profile', 
+      'booking_flow', 
+      'booking_success'
+    ].includes(currentScreen)) {
+      return (
+        <ServicesFlow
+          currentScreen={currentScreen}
+          selectedExpert={selectedExpert}
+          onScreenChange={navigateTo}
+          onBack={navigateBack}
+          onSelectExpert={setSelectedExpert}
+          userData={userData}
+          setUserData={setUserData}
+          initialCategory={selectedServiceCategory}
+        />
+      );
+    }
+
+    // D. MARKETPLACE ACQUISITIONS FLOW
+    if ([
+      'marketplace', 
+      'product_details', 
+      'checkout', 
+      'order_success'
+    ].includes(currentScreen)) {
+      return (
+        <MarketplaceFlow
+          currentScreen={currentScreen}
+          selectedProduct={selectedProduct}
+          onScreenChange={navigateTo}
+          onBack={navigateBack}
+          onSelectProduct={setSelectedProduct}
+          userData={userData}
+          setUserData={setUserData}
+        />
+      );
+    }
+
+    // E. COMMUNITY & SHOP REGISTRATION
+    if ([
+      'community', 
+      'create_post', 
+      'businesses', 
+      'business_details'
+    ].includes(currentScreen)) {
+      return (
+        <CommunityFlow
+          currentScreen={currentScreen}
+          selectedBusiness={selectedBusiness}
+          onScreenChange={navigateTo}
+          onBack={navigateBack}
+          onSelectBusiness={setSelectedBusiness}
+          userData={userData}
+          setUserData={setUserData}
+        />
+      );
+    }
+
+    // F. SECONDARY SHEETS UTILITIES
+    if ([
+      'chat', 
+      'notifications', 
+      'wallet', 
+      'referral', 
+      'orders'
+    ].includes(currentScreen)) {
+      return (
+        <OtherScreens
+          currentScreen={currentScreen}
+          onScreenChange={navigateTo}
+          onBack={navigateBack}
+          userData={userData}
+          setUserData={setUserData}
+        />
+      );
+    }
+
+    // G. PROFILE TAB SCREEN
+    if (currentScreen === 'profile') {
+      return (
+        <ProfileScreen
+          onBack={navigateBack}
+          onScreenChange={navigateTo}
+          userData={userData}
+          setUserData={setUserData}
+          onLogout={handleLogout}
+        />
+      );
+    }
+
+    return null;
   };
 
   return (
-    <View style={styles.container}>
-      {currentStep === 'splash' && (
-        <SafeAreaView style={styles.splashContainer}>
-          <View style={styles.logoWrapper}>
-            <NukkdLogo size="xl" layout="vertical" />
-          </View>
-          <View style={styles.loaderWrapper}>
-            <ActivityIndicator size="small" color="#4A5D4E" />
-            <Text style={styles.loadingText}>connecting to neighbors...</Text>
-          </View>
-        </SafeAreaView>
-      )}
+    <SafeAreaView style={[styles.container, { backgroundColor: isDarkScreen ? '#070C24' : '#FFFFFF' }]}>
+      <StatusBar 
+        barStyle={isDarkScreen ? 'light-content' : 'dark-content'} 
+        backgroundColor={isDarkScreen ? '#070C24' : '#FFFFFF'} 
+      />
+      <View style={styles.screenWrapper}>
+        {renderActiveScreen()}
+      </View>
 
-      {currentStep === 'slides' && (
-        <OnboardingSlides
-          onComplete={() => setCurrentStep('auth')}
-          onSkip={() => setCurrentStep('auth')}
-        />
-      )}
+      {/* --- DYNAMIC STICKY BOTTOM TAB NAVIGATION BAR --- */}
+      {isTabBarVisible && (
+        <View style={styles.tabBar}>
+          <TouchableOpacity
+            onPress={() => handleTabClick('home')}
+            style={styles.tabItem}
+          >
+            <Compass size={22} color={currentScreen === 'home' ? '#2563EB' : '#9CA3AF'} />
+            <Text style={[styles.tabItemText, currentScreen === 'home' ? styles.tabItemTextActive : null]}>Explore</Text>
+          </TouchableOpacity>
 
-      {currentStep === 'auth' && (
-        <AuthForm onSuccess={handleAuthSuccess} />
-      )}
+          <TouchableOpacity
+            onPress={() => handleTabClick('marketplace')}
+            style={styles.tabItem}
+          >
+            <ShoppingBag size={22} color={currentScreen === 'marketplace' ? '#8B5CF6' : '#9CA3AF'} />
+            <Text style={[styles.tabItemText, currentScreen === 'marketplace' ? styles.tabItemTextActive : null]}>Buy/Sell</Text>
+          </TouchableOpacity>
 
-      {currentStep === 'profile-setup' && (
-        <ProfileSetup
-          currentSubStep={currentSubStep}
-          setSubStep={setSubStep}
-          userData={user}
-          onUpdate={handleUpdateProfile}
-          onComplete={() => setCurrentStep('dashboard')}
-        />
-      )}
+          <TouchableOpacity
+            onPress={() => handleTabClick('community')}
+            style={styles.tabItem}
+          >
+            <Users size={22} color={currentScreen === 'community' ? '#10B981' : '#9CA3AF'} />
+            <Text style={[styles.tabItemText, currentScreen === 'community' ? styles.tabItemTextActive : null]}>Community</Text>
+          </TouchableOpacity>
 
-      {currentStep === 'dashboard' && (
-        <MainDashboardPreview user={user} onReset={handleReset} />
+          <TouchableOpacity
+            onPress={() => handleTabClick('orders')}
+            style={styles.tabItem}
+          >
+            <Clock size={22} color={currentScreen === 'orders' ? '#F59E0B' : '#9CA3AF'} />
+            <Text style={[styles.tabItemText, currentScreen === 'orders' ? styles.tabItemTextActive : null]}>Orders</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => handleTabClick('profile')}
+            style={styles.tabItem}
+          >
+            <User size={22} color={currentScreen === 'profile' ? '#2563EB' : '#9CA3AF'} />
+            <Text style={[styles.tabItemText, currentScreen === 'profile' ? styles.tabItemTextActive : null]}>Profile</Text>
+          </TouchableOpacity>
+        </View>
       )}
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FDFCFB',
+    backgroundColor: '#FFFFFF',
   },
-  splashContainer: {
+  screenWrapper: {
     flex: 1,
+    overflow: 'hidden',
+  },
+  tabBar: {
+    height: 60,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#F3F4F6',
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 48,
+    justifyContent: 'space-around',
+    paddingBottom: 4,
   },
-  logoWrapper: {
-    flex: 1,
+  tabItem: {
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
   },
-  loaderWrapper: {
-    alignItems: 'center',
-    gap: 8,
-  },
-  loadingText: {
+  tabItemText: {
     fontSize: 9,
     fontWeight: 'bold',
-    color: '#4A5D4E',
-    letterSpacing: 1.5,
-    textTransform: 'uppercase',
+    color: '#9CA3AF',
+    marginTop: 2,
+  },
+  tabItemTextActive: {
+    color: '#111827',
   },
 });
 
