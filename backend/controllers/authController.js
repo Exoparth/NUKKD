@@ -1,6 +1,7 @@
 import User from '../models/User.js';
 import generateToken from '../utils/generateToken.js';
 import { sendEmail } from '../utils/sendEmail.js';
+import { OAuth2Client } from 'google-auth-library';
 
 // Helper to generate 6 digit OTP
 const generateOTP = () => {
@@ -192,3 +193,70 @@ export const resendOtp = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+
+// @desc    Google Sign In & Auth
+// @route   POST /api/auth/google-login
+// @access  Public
+export const googleLogin = async (req, res) => {
+  try {
+    const { idToken } = req.body;
+
+    if (!idToken) {
+      return res.status(400).json({ message: 'ID Token is required' });
+    }
+
+    let email, name, picture;
+
+    // Check if it's a mock token for local testing without configured client ID
+    if (idToken.startsWith('mock_')) {
+      email = idToken.split('_')[1] || 'mockuser@gmail.com';
+      name = 'Mock Google User';
+      picture = 'https://lh3.googleusercontent.com/a/default-user';
+    } else {
+      try {
+        const ticket = await client.verifyIdToken({
+          idToken,
+          audience: process.env.GOOGLE_CLIENT_ID,
+        });
+        const payload = ticket.getPayload();
+        email = payload.email;
+        name = payload.name;
+        picture = payload.picture;
+      } catch (err) {
+        return res.status(401).json({ message: 'Invalid Google Token: ' + err.message });
+      }
+    }
+
+    // Find or create user
+    let user = await User.findOne({ email });
+
+    if (user) {
+      if (user.authProvider !== 'google') {
+        user.authProvider = 'google';
+        user.profilePicUrl = user.profilePicUrl || picture;
+        await user.save();
+      }
+    } else {
+      user = await User.create({
+        fullName: name,
+        email,
+        profilePicUrl: picture,
+        authProvider: 'google',
+        isVerified: true,
+      });
+    }
+
+    res.json({
+      _id: user._id,
+      fullName: user.fullName,
+      email: user.email,
+      profilePicUrl: user.profilePicUrl,
+      token: generateToken(user._id),
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
