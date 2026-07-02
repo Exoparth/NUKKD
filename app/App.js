@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StatusBar,
   StyleSheet,
@@ -16,6 +16,8 @@ import {
   Clock, 
   User 
 } from 'lucide-react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import apiClient from './src/api/apiClient';
 
 // Import components
 import { SplashWelcome } from './src/components/SplashWelcome';
@@ -49,12 +51,12 @@ function AppContent() {
 
   // Global Session User Data
   const [userData, setUserData] = useState({
-    phone: '9876543210',
-    fullName: 'Chandra',
-    email: 'chandrapsingh009@gmail.com',
-    dob: '1995-08-15',
+    phone: '',
+    fullName: '',
+    email: '',
+    dob: '',
     gender: 'Prefer not to say',
-    interests: ['1', '2', '5', '6', '7'],
+    interests: [],
     isGuest: false
   });
 
@@ -74,7 +76,76 @@ function AppContent() {
     }
   };
 
-  const handleLogout = () => {
+  useEffect(() => {
+    const checkLoginStatus = async () => {
+      const startTime = Date.now();
+      try {
+        const token = await AsyncStorage.getItem('userToken');
+        if (token) {
+          // Set authorization header globally
+          apiClient.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+          
+          const response = await apiClient.get('/auth/me');
+          const user = response.data;
+          
+          const normalizeInterests = (ints = []) => {
+            const idMap = {
+              '1': 'Services',
+              '2': 'Market',
+              '3': 'Stores',
+              '4': 'Healthcare',
+              '5': 'Events',
+              '6': 'Community',
+              '7': 'Safety',
+              '8': 'Deals'
+            };
+            return [...new Set(ints.map(item => idMap[item] || item))];
+          };
+
+          setUserData({
+            phone: user.phone || '',
+            fullName: user.fullName || '',
+            email: user.email || '',
+            dob: user.dob || '',
+            gender: user.gender || 'Prefer not to say',
+            interests: normalizeInterests(user.interests || []),
+            profilePicUrl: user.profilePicUrl || '',
+            isGuest: false
+          });
+
+          const elapsedTime = Date.now() - startTime;
+          const remainingTime = Math.max(0, 2000 - elapsedTime);
+          setTimeout(() => {
+            setCurrentScreen('home');
+          }, remainingTime);
+        } else {
+          const elapsedTime = Date.now() - startTime;
+          const remainingTime = Math.max(0, 2000 - elapsedTime);
+          setTimeout(() => {
+            setCurrentScreen('welcome');
+          }, remainingTime);
+        }
+      } catch (err) {
+        console.log('Auto-login error:', err);
+        await AsyncStorage.removeItem('userToken');
+        const elapsedTime = Date.now() - startTime;
+        const remainingTime = Math.max(0, 2000 - elapsedTime);
+        setTimeout(() => {
+          setCurrentScreen('welcome');
+        }, remainingTime);
+      }
+    };
+
+    checkLoginStatus();
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await AsyncStorage.removeItem('userToken');
+      delete apiClient.defaults.headers.common['Authorization'];
+    } catch (e) {
+      console.log('Logout token clear error:', e);
+    }
     setScreenHistory([]);
     setUserData({
       phone: '',
