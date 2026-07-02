@@ -1,5 +1,6 @@
 import User from '../models/User.js';
 import generateToken from '../utils/generateToken.js';
+import { uploadFile } from '../services/storageService.js';
 import { sendEmail } from '../utils/sendEmail.js';
 import { OAuth2Client } from 'google-auth-library';
 
@@ -259,4 +260,157 @@ export const googleLogin = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+// @desc    Phone Login / Generate OTP
+// @route   POST /api/auth/phone-login
+// @access  Public
+export const phoneLogin = async (req, res) => {
+  try {
+    const { phone } = req.body;
+    if (!phone) {
+      return res.status(400).json({ message: 'Phone number is required' });
+    }
+    
+    let user = await User.findOne({ phone });
+    const otp = '123456'; // Default mock OTP
+    const otpExpires = Date.now() + 10 * 60 * 1000; // 10 minutes
+    
+    if (!user) {
+      user = await User.create({
+        phone,
+        authProvider: 'phone',
+        isVerified: false,
+        otp,
+        otpExpires
+      });
+    } else {
+      user.otp = otp;
+      user.otpExpires = otpExpires;
+      await user.save();
+    }
+    
+    res.json({ message: 'OTP sent successfully', phone: user.phone });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Verify Phone OTP & Login
+// @route   POST /api/auth/phone-verify
+// @access  Public
+export const verifyPhoneOtp = async (req, res) => {
+  try {
+    const { phone, otp } = req.body;
+    if (!phone || !otp) {
+      return res.status(400).json({ message: 'Phone and OTP are required' });
+    }
+    
+    const user = await User.findOne({ phone });
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    
+    if (user.otp !== otp || user.otpExpires < Date.now()) {
+      return res.status(400).json({ message: 'Invalid or expired OTP' });
+    }
+    
+    user.isVerified = true;
+    user.otp = undefined;
+    user.otpExpires = undefined;
+    await user.save();
+    
+    res.json({
+      _id: user._id,
+      fullName: user.fullName || '',
+      email: user.email || '',
+      phone: user.phone,
+      profilePicUrl: user.profilePicUrl || '',
+      address: user.address || '',
+      dob: user.dob || '',
+      gender: user.gender || '',
+      interests: user.interests || [],
+      token: generateToken(user._id),
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Update User Profile
+// @route   PUT /api/auth/profile
+// @access  Private
+export const updateProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    
+    if (req.body.fullName !== undefined) user.fullName = req.body.fullName;
+    if (req.body.email !== undefined) user.email = req.body.email;
+    if (req.body.phone !== undefined) user.phone = req.body.phone;
+    if (req.body.address !== undefined) user.address = req.body.address;
+    if (req.body.dob !== undefined) user.dob = req.body.dob;
+    if (req.body.gender !== undefined) user.gender = req.body.gender;
+    if (req.body.interests !== undefined) user.interests = req.body.interests;
+    if (req.body.profilePicUrl !== undefined) {
+      const picUrl = req.body.profilePicUrl;
+      // Upload to ImageKit if it's a base64 payload
+      if (picUrl && (picUrl.startsWith('data:image/') || picUrl.startsWith('/9j/') || picUrl.length > 500)) {
+        try {
+          const uploadResult = await uploadFile(picUrl, `profile_${user._id}_${Date.now()}`);
+          user.profilePicUrl = uploadResult.url;
+        } catch (uploadErr) {
+          console.error('ImageKit upload failed, using fallback:', uploadErr);
+          user.profilePicUrl = picUrl;
+        }
+      } else {
+        user.profilePicUrl = picUrl;
+      }
+    }
+    
+    const updatedUser = await user.save();
+    
+    res.json({
+      _id: updatedUser._id,
+      fullName: updatedUser.fullName || '',
+      email: updatedUser.email || '',
+      phone: updatedUser.phone || '',
+      profilePicUrl: updatedUser.profilePicUrl || '',
+      address: updatedUser.address || '',
+      dob: updatedUser.dob || '',
+      gender: updatedUser.gender || '',
+      interests: updatedUser.interests || [],
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Get current user profile (for auto-login)
+// @route   GET /api/auth/me
+// @access  Private
+export const getMe = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id).select('-password');
+    if (user) {
+      res.json({
+        _id: user._id,
+        fullName: user.fullName || '',
+        email: user.email || '',
+        phone: user.phone || '',
+        profilePicUrl: user.profilePicUrl || '',
+        address: user.address || '',
+        dob: user.dob || '',
+        gender: user.gender || '',
+        interests: user.interests || [],
+      });
+    } else {
+      res.status(404).json({ message: 'User not found' });
+    }
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 

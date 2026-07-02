@@ -5,25 +5,44 @@ const userSchema = mongoose.Schema(
   {
     fullName: {
       type: String,
-      required: true,
+      required: false,
     },
     email: {
       type: String,
-      required: true,
+      required: false,
       unique: true,
+      sparse: true,
     },
     password: {
       type: String,
       required: function () {
-        return this.authProvider === 'local';
+        return this.authProvider === 'local' && !this.phone;
       },
     },
     profilePicUrl: {
       type: String,
     },
+    phone: {
+      type: String,
+      unique: true,
+      sparse: true,
+    },
+    address: {
+      type: String,
+    },
+    dob: {
+      type: String,
+    },
+    gender: {
+      type: String,
+    },
+    interests: {
+      type: [String],
+      default: [],
+    },
     authProvider: {
       type: String,
-      enum: ['local', 'google'],
+      enum: ['local', 'google', 'phone'],
       default: 'local',
     },
     isVerified: {

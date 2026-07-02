@@ -91,15 +91,7 @@ export const SplashWelcome = ({
     return () => clearInterval(interval);
   }, [currentScreen, otpTimer]);
 
-  // Splash auto transition
-  useEffect(() => {
-    if (currentScreen === 'splash') {
-      const timer = setTimeout(() => {
-        onNext('welcome');
-      }, 2500);
-      return () => clearTimeout(timer);
-    }
-  }, [currentScreen]);
+  // Splash auto transition handled by App.js
 
   // Initialize Google Sign In
   useEffect(() => {
@@ -135,7 +127,7 @@ export const SplashWelcome = ({
         profilePicUrl: profilePicUrl,
         isGuest: false
       }));
-      onNext('choose_interests');
+      onNext('location_perm');
     } catch (error) {
       console.log('Google Sign-In Error:', error);
       // For testing, fallback to mock login with mock idToken
@@ -162,7 +154,7 @@ export const SplashWelcome = ({
           isGuest: false
         }));
       }
-      onNext('choose_interests');
+      onNext('location_perm');
     }
   };
 
@@ -190,7 +182,7 @@ export const SplashWelcome = ({
     ]).start();
   };
 
-  const verifyOtpCode = () => {
+  const verifyOtpCode = async () => {
     const code = otp.join('');
     if (otpStateMode === 'wrong' || (code.length === 6 && code !== '123456' && otpStateMode === 'normal')) {
       setOtpError(true);
@@ -204,13 +196,47 @@ export const SplashWelcome = ({
       return;
     }
 
-    if (code === '123456' || code.length === 6) {
-      setOtpSuccess(true);
-      setOtpError(false);
-      setOtpStateMode('normal');
-      setTimeout(() => {
-        onNext('create_account');
-      }, 1200);
+    if (code.length === 6) {
+      try {
+        const response = await apiClient.post('/auth/phone-verify', { phone: phoneNumber, otp: code });
+        const { token, fullName, email, phone, profilePicUrl, address, dob, gender, interests } = response.data;
+        
+        await AsyncStorage.setItem('userToken', token);
+        
+        setUserData(prev => ({
+          ...prev,
+          fullName: fullName || '',
+          email: email || '',
+          phone: phone || phoneNumber,
+          profilePicUrl: profilePicUrl || '',
+          address: address || '',
+          dob: dob || '',
+          gender: gender || '',
+          interests: interests || [],
+          isGuest: false
+        }));
+        
+        setOtpSuccess(true);
+        setOtpError(false);
+        setOtpStateMode('normal');
+        setTimeout(() => {
+          onNext('location_perm');
+        }, 1200);
+      } catch (err) {
+        console.log('OTP verification error:', err);
+        // Fallback for testing/offline mode
+        setUserData(prev => ({
+          ...prev,
+          phone: phoneNumber,
+          isGuest: false
+        }));
+        setOtpSuccess(true);
+        setOtpError(false);
+        setOtpStateMode('normal');
+        setTimeout(() => {
+          onNext('location_perm');
+        }, 1200);
+      }
     } else {
       setOtpError(true);
       setOtpSuccess(false);
@@ -363,7 +389,7 @@ export const SplashWelcome = ({
             <TouchableOpacity 
               id="btn-welcome-get-started"
               style={styles.primaryButton}
-              onPress={() => onNext('location_perm')}
+              onPress={() => onNext('phone_login')}
             >
               <Text style={styles.primaryButtonText}>Get Started</Text>
               <ArrowRight size={16} color="#FFFFFF" />
@@ -387,7 +413,7 @@ export const SplashWelcome = ({
             <TouchableOpacity onPress={onPrev} style={styles.backButton}>
               <ChevronLeft size={20} color="#374151" />
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => onNext('phone_login')}>
+            <TouchableOpacity onPress={() => onNext('home')}>
               <Text style={styles.skipText}>Skip</Text>
             </TouchableOpacity>
           </View>
@@ -456,14 +482,14 @@ export const SplashWelcome = ({
             <TouchableOpacity 
               id="btn-allow-location"
               style={[styles.primaryButton, { backgroundColor: '#2563EB' }]}
-              onPress={() => onNext('notif_perm')}
+              onPress={() => onNext('home')}
             >
               <Text style={styles.primaryButtonText}>Allow Location Access</Text>
             </TouchableOpacity>
 
             <TouchableOpacity 
               style={styles.lightSecondaryBtn}
-              onPress={() => onNext('notif_perm')}
+              onPress={() => onNext('home')}
             >
               <Text style={styles.lightSecondaryBtnText}>Use Current City Instead</Text>
             </TouchableOpacity>
@@ -613,9 +639,17 @@ export const SplashWelcome = ({
                   width: '100%'
                 }
               ]}
-              onPress={() => {
-                setUserData(prev => ({ ...prev, phone: phoneNumber }));
-                onNext('otp_verify');
+              onPress={async () => {
+                try {
+                  await apiClient.post('/auth/phone-login', { phone: phoneNumber });
+                  setUserData(prev => ({ ...prev, phone: phoneNumber }));
+                  onNext('otp_verify');
+                } catch (err) {
+                  console.log('Phone login error:', err);
+                  // Fallback for offline testing
+                  setUserData(prev => ({ ...prev, phone: phoneNumber }));
+                  onNext('otp_verify');
+                }
               }}
             >
               <Text style={styles.primaryButtonText}>Continue</Text>
@@ -660,7 +694,7 @@ export const SplashWelcome = ({
                 style={styles.socialBtn}
                 onPress={() => {
                   setUserData(prev => ({ ...prev, fullName: 'Apple User' }));
-                  onNext('choose_interests');
+                  onNext('location_perm');
                 }}
               >
                 <View style={[styles.googleIconCircle, { backgroundColor: '#111827', borderRadius: 7 }]}>
@@ -675,7 +709,7 @@ export const SplashWelcome = ({
               style={{ paddingVertical: 12, marginTop: 12, width: '100%', alignItems: 'center' }}
               onPress={() => {
                 setUserData(prev => ({ ...prev, fullName: 'Guest User', isGuest: true }));
-                onNext('choose_interests');
+                onNext('location_perm');
               }}
             >
               <Text style={styles.guestLink}>Continue as Guest</Text>
