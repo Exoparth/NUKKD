@@ -3,6 +3,29 @@ import generateToken from '../utils/generateToken.js';
 import { uploadFile } from '../services/storageService.js';
 import { sendEmail } from '../utils/sendEmail.js';
 import { OAuth2Client } from 'google-auth-library';
+import { CONNECTION_PREFERENCES, DEFAULT_NOTIFICATION_PREFS, PROFILE_VISIBILITY } from '../config/catalog.js';
+import Locality from '../models/Locality.js';
+
+// Profile, privacy and settings fields the app's screens use, added to every
+// account response next to the original fields.
+const profileFields = (user) => ({
+  bio: user.bio || '',
+  publicDetails: user.publicDetails || '',
+  localityId: user.localityId || null,
+  visibility: user.visibility || 'everyone',
+  connectionPreference: user.connectionPreference || 'open',
+  showLocality: user.showLocality !== false,
+  notificationPrefs: { ...DEFAULT_NOTIFICATION_PREFS, ...(user.notificationPrefs?.toObject?.() || user.notificationPrefs || {}) },
+  joinedAt: user.createdAt ? new Date(user.createdAt).getTime() : null,
+});
+
+// Emails are stored lower-case and trimmed. Lookups ignore case, so accounts
+// saved before that still match.
+const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const emailQuery = (email) => ({ email: new RegExp(`^${escapeRegex(normalizeEmail(email))}$`, 'i') });
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD = 8;
 
 // Helper to generate 6 digit OTP
 const generateOTP = () => {
@@ -14,12 +37,25 @@ const generateOTP = () => {
 // @access  Public
 export const registerUser = async (req, res) => {
   try {
-    const { fullName, email, password } = req.body;
+    const fullName = String(req.body.fullName || '').trim();
+    const email = normalizeEmail(req.body.email);
+    const password = String(req.body.password || '');
 
-    const userExists = await User.findOne({ email });
+    const errors = {};
+    if (fullName.length < 2) errors.fullName = 'Enter your name.';
+    if (!EMAIL_PATTERN.test(email)) errors.email = 'Enter a valid email address.';
+    if (password.length < MIN_PASSWORD) errors.password = `Use at least ${MIN_PASSWORD} characters.`;
+    if (Object.keys(errors).length) {
+      return res.status(400).json({ message: 'Check the highlighted fields.', errors });
+    }
+
+    const userExists = await User.findOne(emailQuery(email));
 
     if (userExists && userExists.isVerified) {
-      return res.status(400).json({ message: 'User already exists' });
+      return res.status(400).json({
+        message: 'An account with this email already exists. Log in instead.',
+        errors: { email: 'An account with this email already exists.' },
+      });
     }
 
     const otp = generateOTP();
@@ -74,8 +110,11 @@ export const registerUser = async (req, res) => {
 export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ message: 'Enter your email and password.' });
+    }
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne(emailQuery(email));
 
     if (user && (await user.matchPassword(password))) {
       if (!user.isVerified) {
@@ -124,7 +163,7 @@ export const verifyOtp = async (req, res) => {
   try {
     const { email, otp } = req.body;
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne(emailQuery(email));
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
@@ -163,7 +202,7 @@ export const resendOtp = async (req, res) => {
   try {
     const { email } = req.body;
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne(emailQuery(email));
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
@@ -329,6 +368,7 @@ export const verifyPhoneOtp = async (req, res) => {
       dob: user.dob || '',
       gender: user.gender || '',
       interests: user.interests || [],
+      ...profileFields(user),
       token: generateToken(user._id),
     });
   } catch (error) {
@@ -353,6 +393,27 @@ export const updateProfile = async (req, res) => {
     if (req.body.dob !== undefined) user.dob = req.body.dob;
     if (req.body.gender !== undefined) user.gender = req.body.gender;
     if (req.body.interests !== undefined) user.interests = req.body.interests;
+    if (req.body.bio !== undefined) user.bio = req.body.bio;
+    if (req.body.publicDetails !== undefined) user.publicDetails = req.body.publicDetails;
+    if (req.body.showLocality !== undefined) user.showLocality = !!req.body.showLocality;
+    if (req.body.visibility !== undefined) {
+      if (!PROFILE_VISIBILITY.includes(req.body.visibility)) {
+        return res.status(400).json({ message: 'Choose who can find you' });
+      }
+      user.visibility = req.body.visibility;
+    }
+    if (req.body.connectionPreference !== undefined) {
+      if (!CONNECTION_PREFERENCES.includes(req.body.connectionPreference)) {
+        return res.status(400).json({ message: 'Choose who can send you requests' });
+      }
+      user.connectionPreference = req.body.connectionPreference;
+    }
+    if (req.body.localityId !== undefined) {
+      if (!(await Locality.exists({ _id: req.body.localityId, live: true }))) {
+        return res.status(400).json({ message: 'Choose a live locality' });
+      }
+      user.localityId = req.body.localityId;
+    }
     if (req.body.profilePicUrl !== undefined) {
       const picUrl = req.body.profilePicUrl;
       // Upload to ImageKit if it's a base64 payload
@@ -369,7 +430,16 @@ export const updateProfile = async (req, res) => {
       }
     }
     
-    const updatedUser = await user.save();
+    let updatedUser;
+    try {
+      updatedUser = await user.save();
+    } catch (saveError) {
+      if (saveError.name === 'ValidationError') {
+        const errors = Object.fromEntries(Object.entries(saveError.errors).map(([field, e]) => [field, e.message]));
+        return res.status(400).json({ message: 'Check the highlighted fields', errors });
+      }
+      throw saveError;
+    }
     
     res.json({
       _id: updatedUser._id,
@@ -381,6 +451,7 @@ export const updateProfile = async (req, res) => {
       dob: updatedUser.dob || '',
       gender: updatedUser.gender || '',
       interests: updatedUser.interests || [],
+      ...profileFields(updatedUser),
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -404,6 +475,7 @@ export const getMe = async (req, res) => {
         dob: user.dob || '',
         gender: user.gender || '',
         interests: user.interests || [],
+        ...profileFields(user),
       });
     } else {
       res.status(404).json({ message: 'User not found' });

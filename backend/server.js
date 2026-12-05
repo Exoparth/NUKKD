@@ -1,23 +1,13 @@
-import express from 'express';
 import dotenv from 'dotenv';
-import cors from 'cors';
-import connectDB from './config/db.js';
-import authRoutes from './routes/authRoutes.js';
 
 dotenv.config();
 
+// Imported after dotenv so modules that read process.env at load time
+// (Google sign-in, ImageKit) see the .env values.
+const { default: connectDB } = await import('./config/db.js');
+const { default: app } = await import('./app.js');
+
 connectDB();
-
-const app = express();
-
-app.use(cors());
-app.use(express.json());
-
-app.use('/api/auth', authRoutes);
-
-app.get('/', (req, res) => {
-  res.send('Nukkd API is running...');
-});
 
 const PORT = process.env.PORT || 5000;
 

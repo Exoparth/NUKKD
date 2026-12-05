@@ -9,14 +9,15 @@ const imagekit = new ImageKit({
  * Uploads a base64 string or file buffer to ImageKit
  * @param {string|Buffer} file - Base64 string or file buffer
  * @param {string} fileName - Destination file name
+ * @param {string} folder - Folder under /nukkd (profile-pics, listings, posts, shops, activities, groups)
  * @returns {Promise<object>} ImageKit upload response
  */
-export const uploadFile = async (file, fileName = 'image_' + Date.now()) => {
+export const uploadFile = async (file, fileName = 'image_' + Date.now(), folder = 'profile-pics') => {
   try {
     const result = await imagekit.files.upload({
       file, // can be a base64 string, url, or file buffer
       fileName,
-      folder: '/nukkd/profile-pics',
+      folder: `/nukkd/${folder}`,
     });
     return result;
   } catch (error) {

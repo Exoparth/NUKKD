@@ -1,5 +1,16 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import {
+  CONNECTION_PREFERENCES,
+  DEFAULT_NOTIFICATION_PREFS,
+  INTERESTS,
+  PROFILE_VISIBILITY,
+} from '../config/catalog.js';
+
+const notificationPrefsSchema = new mongoose.Schema(
+  Object.fromEntries(Object.entries(DEFAULT_NOTIFICATION_PREFS).map(([key, value]) => [key, { type: Boolean, default: value }])),
+  { _id: false },
+);
 
 const userSchema = mongoose.Schema(
   {
@@ -40,6 +51,51 @@ const userSchema = mongoose.Schema(
       type: [String],
       default: [],
     },
+    // ---- Public profile (Meet, profiles, author names) ----
+    bio: {
+      type: String,
+      trim: true,
+      maxlength: [200, 'Keep your bio under 200 characters'],
+      default: '',
+    },
+    publicDetails: {
+      type: String,
+      trim: true,
+      maxlength: [120, 'Keep this under 120 characters'],
+      default: '',
+    },
+    // General locality only (a Locality id such as "loc_andheri_w"); never an address.
+    localityId: {
+      type: String,
+      ref: 'Locality',
+    },
+    // ---- Privacy (Settings > Privacy) ----
+    visibility: {
+      type: String,
+      enum: PROFILE_VISIBILITY,
+      default: 'everyone',
+    },
+    connectionPreference: {
+      type: String,
+      enum: CONNECTION_PREFERENCES,
+      default: 'open',
+    },
+    showLocality: {
+      type: Boolean,
+      default: true,
+    },
+    blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    // Profiles this user hid from their Meet suggestions.
+    hiddenProfiles: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    // ---- Settings ----
+    notificationPrefs: {
+      type: notificationPrefsSchema,
+      default: () => ({}),
+    },
+    recentSearches: {
+      type: [String],
+      default: [],
+    },
     authProvider: {
       type: String,
       enum: ['local', 'google', 'phone'],
@@ -60,6 +116,11 @@ const userSchema = mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Older accounts may hold interest values the app no longer offers.
+userSchema.methods.knownInterests = function () {
+  return (this.interests || []).filter((id) => INTERESTS.includes(id));
+};
 
 // Method to compare entered password with hashed password in the database
 userSchema.methods.matchPassword = async function (enteredPassword) {

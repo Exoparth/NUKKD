@@ -1,0 +1,156 @@
+# Nukkd API
+
+Express 5 + MongoDB (Mongoose) backend for the Nukkd app. One module per tab of
+the app: Feed, Activities, Events, Shops, Market and Meet, plus Messages,
+Notifications, Saved, Search and Reports.
+
+## Run it
+
+```bash
+npm install
+npm run seed   # adds the pilot localities; safe to run again
+npm run dev    # or: npm start
+```
+
+`.env` needs `MONGO_URI`, `JWT_SECRET`, `EMAIL_USER`, `EMAIL_PASSWORD`,
+`GOOGLE_CLIENT_ID` and `IMAGEKIT_PRIVATE_KEY`. Optional: `PORT` (5000) and
+`APP_TIME_ZONE` (`Asia/Kolkata`, used for shop opening hours and the
+"today"/"weekend" filters).
+
+## Layout
+
+```
+server.js            loads .env, connects to MongoDB, starts listening
+app.js               Express app: middleware and one router per module
+config/              db connection; catalog.js holds the ids shared with the app
+models/              one Mongoose model per collection
+controllers/         request handlers, one file per module
+routes/              URL -> controller, one file per module
+middleware/          protect / optionalAuth, error handling
+services/            users and blocking, notifications, image uploads (ImageKit)
+utils/               query parsing, errors, time zone helpers, token, email
+scripts/             seedLocalities.js
+```
+
+## Conventions
+
+- **Shapes match the app's models** (`app/src/data/models.js`): `id` rather than
+  `_id`, references end in `Id` (`sellerId`, `authorId`), and dates are epoch
+  milliseconds. Content also carries a small user card (`seller`, `author`,
+  `organiser`, `owner`) with `{ id, displayName, avatarUri, localityId }`.
+- **Lists** return `{ items, total, page, hasMore }` and accept `?page=&limit=`
+  (default 20, maximum 50).
+- **Errors** return `{ message, errors? }`. Form validation failures are `400` with
+  `errors` keyed by field, matching the app's form errors.
+- **Auth**: send `Authorization: Bearer <token>`. Browse endpoints also work for
+  guests; anything that changes data needs a token.
+- **Blocking** works both ways: content from people you blocked, and from
+  people who blocked you, is left out of every list.
+- **Images**: send a hosted URL or base64 from the image picker in any image
+  field (`images`, `imageUri`, `coverUri`). Base64 is uploaded to ImageKit and
+  the URL is stored. Bodies can be up to 10 MB.
+- **Notifications** are created for comments, replies, likes, messages,
+  connection requests, RSVPs, cancellations and shop reviews. Each person's
+  notification preferences are respected.
+
+## Endpoints
+
+All paths start with `/api`. 🔒 = needs a token. Other endpoints work for guests too.
+
+### Account: `/auth`, `/users`, `/localities`
+
+| Method | Path | |
+| --- | --- | --- |
+| POST | `/auth/register`, `/auth/login`, `/auth/verify-otp`, `/auth/resend-otp` | Email sign-up and sign-in |
+| POST | `/auth/google-login`, `/auth/phone-login`, `/auth/phone-verify` | Google and phone sign-in |
+| GET 🔒 | `/auth/me` | Your account, profile, privacy and notification settings |
+| PUT 🔒 | `/auth/profile` | Update `fullName`, `profilePicUrl`, `interests`, `bio`, `publicDetails`, `localityId`, `visibility`, `connectionPreference`, `showLocality` (and the onboarding fields) |
+| GET | `/users/:id` | Public profile with `reputation`, `sharedInterests`, `connectionStatus`, `isBlocked`, `isHidden` |
+| GET / POST 🔒 | `/users/:id/reviews` | A neighbour's reviews / review them |
+| POST / DELETE 🔒 | `/users/:id/block` | Block / unblock |
+| POST / DELETE 🔒 | `/users/:id/hide` | Hide from / show in your Meet suggestions |
+| GET 🔒 | `/users/me/blocked`, `/users/me/hidden` | Settings > Privacy lists |
+| DELETE 🔒 | `/users/me` | Delete account and content. Body `{ "confirm": "DELETE" }` |
+| GET | `/localities` | Neighbourhoods (`live` first) |
+| PUT 🔒 | `/localities/mine` | Set your locality `{ localityId }` |
+
+### Feed: `/posts`, `/groups`
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/posts?types=question,poll&groupId&authorId&localityId&q` | Feed, newest first. Each post has `likeCount`, `liked`, `commentCount`, `pollOptions[].votes`, `pollTotal`, `myVote` |
+| POST 🔒 | `/posts` | `{ type, text, imageUri?, groupId?, pollOptions?: string[] }` |
+| GET / PUT 🔒 / DELETE 🔒 | `/posts/:id` | Read / edit (author) / delete (author) |
+| POST / DELETE 🔒 | `/posts/:id/like` | Like / unlike |
+| POST 🔒 | `/posts/:id/vote` | `{ optionId }`; voting again changes your vote |
+| GET / POST 🔒 | `/posts/:id/comments` | Comments with nested `replies` / add `{ text, parentId? }` |
+| DELETE 🔒 | `/posts/:id/comments/:commentId` | Comment author or post author |
+| GET | `/groups?q&interestIds&mine&sharedOnly&localityId` | Groups with `memberCount`, `isMember`, `isAdmin` |
+| POST 🔒 | `/groups` | `{ name, description, interestId, coverUri? }`; you become admin |
+| GET | `/groups/:id`, `/groups/:id/members` | |
+| POST / DELETE 🔒 | `/groups/:id/join` | Join / leave |
+| PATCH 🔒 | `/groups/:id/members/:userId` | Admins: `{ role: "admin" \| "member" }` |
+
+### Activities and Events: `/activities`
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/activities?kind=game\|event&category&when=today\|week\|weekend&free&paid&q&organiserId` | Upcoming, soonest first. Each has `kind`, `goingCount`, `spotsLeft`, `isFull`, `isGoing`, `isOrganiser` |
+| GET 🔒 | `/activities/mine` | `{ hosting, attending }` |
+| POST 🔒 | `/activities` | `{ title, description, category, startAt, endAt, venue, capacity, fee?, registrationRequirements?, coverUri? }` |
+| GET / PUT 🔒 | `/activities/:id` | Read / edit (organiser) |
+| POST 🔒 | `/activities/:id/cancel` | Organiser cancels; everyone going is notified |
+| POST / DELETE 🔒 | `/activities/:id/rsvp` | Join (`409` when full) / can't make it |
+| GET | `/activities/:id/participants` | Who's going |
+
+### Shops: `/shops`
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/shops?q&category&openNow&verified&sort=rating\|name\|newest&ownerId` | Each shop has `rating { average, count }` and `openNow`. `q` also matches catalogue items |
+| GET 🔒 | `/shops/mine` | Your shop or `null` |
+| POST 🔒 | `/shops` | Register (one per person): `{ name, description, category, address, hoursText, openDays?, opensAt?, closesAt?, inAppMessages, coverUri? }` |
+| GET / PUT 🔒 | `/shops/:id` | Read / edit (owner) |
+| GET / POST 🔒 | `/shops/:id/products` | Catalogue / add `{ name, price, unit?, description?, imageUri? }` |
+| GET / PATCH 🔒 / DELETE 🔒 | `/shops/products/:productId` | Read / edit or toggle `inStock` / remove |
+| GET / POST 🔒 | `/shops/:id/reviews` | Reviews / review `{ rating, text }`; reviewing again replaces your review |
+
+### Market: `/listings`
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/listings?q&category&conditions=new,good&minPrice&maxPrice&negotiable&sort=newest\|price_low\|price_high&sellerId` | Active and reserved listings |
+| GET 🔒 | `/listings/mine?status` | Your listings in every status |
+| POST 🔒 | `/listings` | `{ title, description, price, category, subcategory?, condition, images?, negotiable?, localityId? }` |
+| GET / PUT 🔒 / DELETE 🔒 | `/listings/:id` | Read / edit / delete (seller) |
+| PATCH 🔒 | `/listings/:id/status` | `{ status: "active" \| "reserved" \| "sold" }` |
+
+### Meet: `/connections`
+
+| Method | Path | |
+| --- | --- | --- |
+| GET 🔒 | `/connections/discover?q&interestIds&localityId` | Suggested locals, most shared interests first |
+| GET 🔒 | `/connections` | `{ incoming, outgoing, connected }` |
+| POST 🔒 | `/connections/:userId` | Send a request. `403` when their preference doesn't allow it |
+| POST 🔒 | `/connections/:userId/accept`, `/connections/:userId/decline` | |
+| DELETE 🔒 | `/connections/:userId` | Cancel your request or remove a friend |
+
+### Shared
+
+| Method | Path | |
+| --- | --- | --- |
+| GET / POST 🔒 | `/conversations` | Inbox with `otherUser`, `lastMessage`, `unread`, `unreadTotal` / start a chat `{ userId, context?: { type, id, title } }` (reuses the existing chat) |
+| GET 🔒 | `/conversations/unread-count`, `/conversations/:id` | |
+| GET / POST 🔒 | `/conversations/:id/messages` | Oldest first (`?before=<ms>` for older) / send `{ text }` |
+| POST 🔒 | `/conversations/:id/read` | Mark read |
+| GET 🔒 | `/notifications`, `/notifications/unread-count` | |
+| PATCH 🔒 | `/notifications/:id/read` | |
+| POST 🔒 | `/notifications/read-all` | |
+| GET / PUT 🔒 | `/notifications/preferences` | `{ push, message, comment, listing, shop, activity, community, connection }` |
+| GET 🔒 | `/saved?kind=listing\|shop\|post\|activity\|profile`, `/saved/counts` | |
+| POST / DELETE 🔒 | `/saved` `{ kind, targetId }` / `/saved/:kind/:targetId` | Save / unsave |
+| GET | `/search?q&module=all\|community\|activities\|shops\|buysell\|meetlocals` | `{ buysell, shops, community, activities, meetlocals, total }` |
+| GET | `/search/suggestions?q` | Up to 5 titles |
+| GET / DELETE 🔒 | `/search/recent` | Recent searches |
+| POST 🔒 | `/reports` | `{ targetType, targetId, reason, details? }` |
+| POST 🔒 | `/uploads` | `{ image, folder }` → `{ url }` |
